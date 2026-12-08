@@ -422,7 +422,7 @@ func (r *BarbicanAPIReconciler) reconcileInit(
 				Labels:    exportLabels,
 				Selector:  serviceLabels,
 				Port: service.GenericServicePort{
-					Name:     endpointName,
+					Name:     endpointTypeStr,
 					Port:     data.Port,
 					Protocol: corev1.ProtocolTCP,
 				},
@@ -446,6 +446,9 @@ func (r *BarbicanAPIReconciler) reconcileInit(
 		})
 
 		// add Annotation to whether creating an ingress is required or not
+		// drop a registration left by a previous release or a former LoadBalancer;
+		// AddAnnotation below cancels the pending remove where it is wanted
+		svc.RemoveAnnotation(service.AnnotationHostnameKey)
 		if endpointType == service.EndpointPublic && svc.GetServiceType() == corev1.ServiceTypeClusterIP {
 			svc.AddAnnotation(map[string]string{
 				service.AnnotationIngressCreateKey: "true",
@@ -454,7 +457,9 @@ func (r *BarbicanAPIReconciler) reconcileInit(
 			svc.AddAnnotation(map[string]string{
 				service.AnnotationIngressCreateKey: "false",
 			})
-			if svc.GetServiceType() == corev1.ServiceTypeLoadBalancer {
+			// The public endpoint's DNS is user-managed, so skip registering it in
+			// dnsmasq even when it is a LoadBalancer.
+			if svc.GetServiceType() == corev1.ServiceTypeLoadBalancer && endpointType != service.EndpointPublic {
 				svc.AddAnnotation(map[string]string{
 					service.AnnotationHostnameKey: svc.GetServiceHostname(), // add annotation to register service name in dnsmasq
 				})
