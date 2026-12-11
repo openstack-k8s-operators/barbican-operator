@@ -22,8 +22,10 @@ import (
 	"github.com/openstack-k8s-operators/lib-common/modules/common/clusterdns"
 	condition "github.com/openstack-k8s-operators/lib-common/modules/common/condition"
 	"github.com/openstack-k8s-operators/lib-common/modules/common/service"
+	"github.com/openstack-k8s-operators/lib-common/modules/users"
 	mariadb_test "github.com/openstack-k8s-operators/mariadb-operator/api/test/helpers"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
@@ -142,6 +144,36 @@ var _ = Describe("Barbican controller", func() {
 			conf := cf.Data["my.cnf"]
 			Expect(conf).To(
 				ContainSubstring("[client]\nssl=0"))
+		})
+		It("should grant the service account only the nonroot-v2 SCC", func() {
+			mariadb.SimulateMariaDBAccountCompleted(barbicanTest.BarbicanDatabaseAccount)
+			mariadb.SimulateMariaDBDatabaseCompleted(barbicanTest.BarbicanDatabaseName)
+
+			role := th.GetRole(barbicanTest.BarbicanRole)
+
+			var sccRules []rbacv1.PolicyRule
+			for _, rule := range role.Rules {
+				for _, apiGroup := range rule.APIGroups {
+					if apiGroup == "security.openshift.io" {
+						sccRules = append(sccRules, rule)
+					}
+				}
+			}
+			Expect(sccRules).To(HaveLen(1))
+			Expect(sccRules[0].Resources).To(ConsistOf("securitycontextconstraints"))
+			Expect(sccRules[0].Verbs).To(ConsistOf("use"))
+			// nonroot-v2 admits every Barbican workload (fixed non-root UID with
+			// RunAsNonRoot). anyuid must never be minted: it would allow UID 0.
+			Expect(sccRules[0].ResourceNames).To(ConsistOf("nonroot-v2"))
+			Expect(sccRules[0].ResourceNames).NotTo(ContainElement("anyuid"))
+
+			roleBinding := th.GetRoleBinding(barbicanTest.BarbicanRoleBinding)
+			Expect(roleBinding.RoleRef.Name).To(Equal(role.Name))
+			Expect(roleBinding.Subjects).To(ConsistOf(rbacv1.Subject{
+				Kind:      "ServiceAccount",
+				Name:      barbicanTest.BarbicanSA.Name,
+				Namespace: barbicanTest.BarbicanSA.Namespace,
+			}))
 		})
 		It("Should fail if db-sync job fails when DB is Created", func() {
 			mariadb.SimulateMariaDBAccountCompleted(barbicanTest.BarbicanDatabaseAccount)
@@ -1440,6 +1472,29 @@ var _ = Describe("Barbican controller", func() {
 				g.Expect(volume).To(Equal(barbican.PKCS11ConfigVolume))
 				g.Expect(mountPath).To(Equal(barbican.CustomConfigMountPoint))
 			}, timeout, interval).Should(Succeed())
+		})
+
+		It("Runs the PKCS11Prep job as a non-root UID admissible by nonroot-v2", func() {
+			BarbicanExists(barbicanTest.Instance)
+
+			podSpec := th.GetJob(barbicanTest.BarbicanPKCS11Prep).Spec.Template.Spec
+
+			Expect(podSpec.SecurityContext).NotTo(BeNil())
+			Expect(podSpec.SecurityContext.RunAsNonRoot).To(HaveValue(BeTrue()))
+			Expect(podSpec.SecurityContext.RunAsUser).To(HaveValue(Equal(users.BarbicanUID)))
+			Expect(podSpec.SecurityContext.RunAsGroup).To(HaveValue(Equal(users.BarbicanGID)))
+			Expect(podSpec.SecurityContext.FSGroup).To(HaveValue(Equal(users.BarbicanGID)))
+			Expect(podSpec.AutomountServiceAccountToken).To(HaveValue(BeFalse()))
+
+			Expect(podSpec.Containers).To(HaveLen(1))
+			securityContext := podSpec.Containers[0].SecurityContext
+			Expect(securityContext).NotTo(BeNil())
+			Expect(securityContext.RunAsNonRoot).To(HaveValue(BeTrue()))
+			Expect(securityContext.RunAsUser).To(HaveValue(Equal(users.BarbicanUID)))
+			Expect(securityContext.RunAsUser).NotTo(HaveValue(Equal(int64(0))))
+			Expect(securityContext.AllowPrivilegeEscalation).To(HaveValue(BeFalse()))
+			Expect(securityContext.Capabilities).NotTo(BeNil())
+			Expect(securityContext.Capabilities.Drop).To(ConsistOf(corev1.Capability("ALL")))
 		})
 	})
 
