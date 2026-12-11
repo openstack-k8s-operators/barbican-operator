@@ -2,6 +2,8 @@ package barbican
 
 import (
 	barbicanv1beta1 "github.com/openstack-k8s-operators/barbican-operator/api/v1beta1"
+	"github.com/openstack-k8s-operators/lib-common/modules/common/pod"
+	"github.com/openstack-k8s-operators/lib-common/modules/users"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -46,12 +48,12 @@ func PKCS11PrepJob(instance *barbicanv1beta1.Barbican, labels map[string]string,
 		getClientDataVolumeMount(PKCS11ClientDataVolume, instance.Spec.PKCS11.ClientDataSpec,
 			barbicanv1beta1.DefaultPKCS11ClientDataPath))
 
-	// This job runs as root (not a kolla artifact): the vendor HSM client
-	// library setup performed by generate_pkcs11_keys.sh is not verified to
-	// work under a non-root UID without real HSM hardware, so root access is
-	// kept here as a documented exception -- see docs/remove-kolla-plan.md.
-	runAsUser := int64(0)
-
+	// This job runs as the same fixed non-root UID/GID as every other Barbican
+	// workload. generate_pkcs11_keys.sh only reads configuration (the oslo.config
+	// snippets, the HSM vendor client data Secret) and calls barbican-manage,
+	// which creates the MKEK/HMAC keys inside the HSM itself: nothing is written
+	// to a volume, so no root-only chown or privileged file access is needed.
+	// See the security context below.
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      instance.Name + "-pkcs11-prep",
@@ -67,18 +69,17 @@ func PKCS11PrepJob(instance *barbicanv1beta1.Barbican, labels map[string]string,
 					AutomountServiceAccountToken: ptr.To(false),
 					RestartPolicy:                corev1.RestartPolicyOnFailure,
 					ServiceAccountName:           instance.RbacResourceName(),
+					SecurityContext:              pod.RestrictivePodSecurityContext(users.BarbicanUID, users.BarbicanGID),
 					Containers: []corev1.Container{
 						{
 							Name: instance.Name + "-pkcs11-prep",
 							Command: []string{
 								ScriptMountPoint + "/generate_pkcs11_keys.sh",
 							},
-							Image: instance.Spec.BarbicanAPI.ContainerImage,
-							SecurityContext: &corev1.SecurityContext{
-								RunAsUser: &runAsUser,
-							},
-							Env:          []corev1.EnvVar{},
-							VolumeMounts: pkcs11Mounts,
+							Image:           instance.Spec.BarbicanAPI.ContainerImage,
+							SecurityContext: pod.RestrictiveSecurityContext(users.BarbicanUID, users.BarbicanGID),
+							Env:             []corev1.EnvVar{},
+							VolumeMounts:    pkcs11Mounts,
 						},
 					},
 				},
