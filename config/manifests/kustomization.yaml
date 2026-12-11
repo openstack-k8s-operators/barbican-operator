@@ -6,23 +6,38 @@ resources:
 - ../samples
 - ../scorecard
 
-# [WEBHOOK] To enable webhooks, uncomment all the sections with [WEBHOOK] prefix.
-# Do NOT uncomment sections with prefix [CERTMANAGER], as OLM does not support cert-manager.
-# These patches remove the unnecessary "cert" volume and its manager container volumeMount.
-#patches:
-#- target:
-#    group: apps
-#    version: v1
-#    kind: Deployment
-#    name: controller-manager
-#    namespace: system
-#  patch: |-
-#    # Remove the manager container's "cert" volumeMount, since OLM will create and mount a set of certs.
-#    # Update the indices in this path if adding or removing containers/volumeMounts in the manager's Deployment.
-#    - op: remove
-
-#      path: /spec/template/spec/containers/0/volumeMounts/0
-#    # Remove the "cert" volume, since OLM will create and mount a set of certs.
-#    # Update the indices in this path if adding or removing volumes in the manager's Deployment.
-#    - op: remove
-#      path: /spec/template/spec/volumes/0
+# [CERTMANAGER] OLM does not support cert-manager: it generates the webhook serving
+# certificates itself and mounts them into every container of the CSV Deployment at
+# /tmp/k8s-webhook-server/serving-certs. Strip what config/default adds for cert-manager,
+# otherwise the Deployment keeps referencing the "webhook-server-cert" Secret -- which
+# cert-manager would create but OLM never does -- and the pod never gets scheduled.
+patches:
+- target:
+    group: apps
+    version: v1
+    kind: Deployment
+    name: controller-manager
+    namespace: system
+  patch: |-
+    # Remove the manager container's "cert" volumeMount, since OLM will create and mount a set of certs.
+    # Update the indices in this path if adding or removing containers/volumeMounts in the manager's Deployment.
+    - op: test
+      path: /spec/template/spec/containers/0/volumeMounts/0/name
+      value: webhook-certs
+    - op: remove
+      path: /spec/template/spec/containers/0/volumeMounts/0
+    # Remove the "cert" volume, since OLM will create and mount a set of certs.
+    # Update the indices in this path if adding or removing volumes in the manager's Deployment.
+    - op: test
+      path: /spec/template/spec/volumes/0/name
+      value: webhook-certs
+    - op: remove
+      path: /spec/template/spec/volumes/0
+    # Drop --webhook-cert-path: without it the manager falls back to the controller-runtime
+    # default certificate directory, which is exactly the path OLM mounts the certificates
+    # at. Update the index if arguments are added to or removed from the manager container.
+    - op: test
+      path: /spec/template/spec/containers/0/args/3
+      value: --webhook-cert-path=/tmp/k8s-webhook-server/serving-certs
+    - op: remove
+      path: /spec/template/spec/containers/0/args/3
