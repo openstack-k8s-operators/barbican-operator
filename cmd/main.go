@@ -297,6 +297,20 @@ func main() {
 			setupLog.Error(err, "unable to create webhook", "webhook", "Barbican")
 			os.Exit(1)
 		}
+		// The Barbican sub-CRs are operator-internal: only trusted creators may
+		// write them (see TRUSTED_OPERATOR_NAMESPACES).
+		if err := webhookv1beta1.SetupBarbicanAPIWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "unable to create webhook", "webhook", "BarbicanAPI")
+			os.Exit(1)
+		}
+		if err := webhookv1beta1.SetupBarbicanWorkerWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "unable to create webhook", "webhook", "BarbicanWorker")
+			os.Exit(1)
+		}
+		if err := webhookv1beta1.SetupBarbicanKeystoneListenerWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "unable to create webhook", "webhook", "BarbicanKeystoneListener")
+			os.Exit(1)
+		}
 		checker = mgr.GetWebhookServer().StartedChecker()
 	}
 	// +kubebuilder:scaffold:builder

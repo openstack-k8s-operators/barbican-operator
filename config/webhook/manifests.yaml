@@ -50,3 +50,63 @@ webhooks:
     resources:
     - barbicans
   sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
+      path: /validate-barbican-openstack-org-v1beta1-barbicanapi
+  failurePolicy: Fail
+  name: vbarbicanapi-v1beta1.kb.io
+  rules:
+  - apiGroups:
+    - barbican.openstack.org
+    apiVersions:
+    - v1beta1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - barbicanapis
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
+      path: /validate-barbican-openstack-org-v1beta1-barbicankeystonelistener
+  failurePolicy: Fail
+  name: vbarbicankeystonelistener-v1beta1.kb.io
+  rules:
+  - apiGroups:
+    - barbican.openstack.org
+    apiVersions:
+    - v1beta1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - barbicankeystonelisteners
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
+      path: /validate-barbican-openstack-org-v1beta1-barbicanworker
+  failurePolicy: Fail
+  name: vbarbicanworker-v1beta1.kb.io
+  rules:
+  - apiGroups:
+    - barbican.openstack.org
+    apiVersions:
+    - v1beta1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - barbicanworkers
+  sideEffects: None

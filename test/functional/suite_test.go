@@ -237,6 +237,15 @@ var _ = BeforeSuite(func() {
 	err = barbicanwebhook.SetupBarbicanWebhookWithManager(k8sManager)
 	Expect(err).NotTo(HaveOccurred())
 
+	err = barbicanwebhook.SetupBarbicanAPIWebhookWithManager(k8sManager)
+	Expect(err).NotTo(HaveOccurred())
+
+	err = barbicanwebhook.SetupBarbicanWorkerWebhookWithManager(k8sManager)
+	Expect(err).NotTo(HaveOccurred())
+
+	err = barbicanwebhook.SetupBarbicanKeystoneListenerWebhookWithManager(k8sManager)
+	Expect(err).NotTo(HaveOccurred())
+
 	go func() {
 		defer GinkgoRecover()
 		err = k8sManager.Start(ctx)
