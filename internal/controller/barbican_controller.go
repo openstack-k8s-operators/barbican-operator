@@ -125,7 +125,7 @@ func (r *BarbicanReconciler) GetLogger(ctx context.Context) logr.Logger {
 //+kubebuilder:rbac:groups="",resources=serviceaccounts,verbs=get;list;watch;create;update;patch
 //+kubebuilder:rbac:groups="rbac.authorization.k8s.io",resources=roles,verbs=get;list;watch;create;update;patch
 //+kubebuilder:rbac:groups="rbac.authorization.k8s.io",resources=rolebindings,verbs=get;list;watch;create;update;patch
-//+kubebuilder:rbac:groups="security.openshift.io",resourceNames=anyuid;nonroot-v2,resources=securitycontextconstraints,verbs=use
+//+kubebuilder:rbac:groups="security.openshift.io",resourceNames=nonroot-v2,resources=securitycontextconstraints,verbs=use
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -1485,11 +1485,19 @@ func (r *BarbicanReconciler) reconcileInit(
 	Log := r.GetLogger(ctx)
 	Log.Info(fmt.Sprintf("Reconciling Service '%s' init", instance.Name))
 
-	// Service account, role, binding
+	// Service account, role, binding.
+	//
+	// The role is minted in whatever namespace the Barbican CR is created in,
+	// and it is bound to the service account the Barbican workloads run as.
+	// Grant only the nonroot-v2 SCC: every Barbican workload (API, worker,
+	// keystone listener, db-sync, pkcs11-prep) runs as a fixed non-root UID
+	// (users.BarbicanUID) with RunAsNonRoot set, which nonroot-v2 admits.
+	// anyuid must never be granted here -- it would let anything that can
+	// write pods for this service account run as UID 0.
 	rbacRules := []rbacv1.PolicyRule{
 		{
 			APIGroups:     []string{"security.openshift.io"},
-			ResourceNames: []string{"anyuid", "nonroot-v2"},
+			ResourceNames: []string{"nonroot-v2"},
 			Resources:     []string{"securitycontextconstraints"},
 			Verbs:         []string{"use"},
 		},
