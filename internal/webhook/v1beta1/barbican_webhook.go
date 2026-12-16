@@ -20,12 +20,9 @@ package v1beta1
 import (
 	"context"
 	"errors"
-	"fmt"
 
-	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	barbicanv1beta1 "github.com/openstack-k8s-operators/barbican-operator/api/v1beta1"
@@ -42,7 +39,7 @@ var barbicanlog = logf.Log.WithName("barbican-resource")
 
 // SetupBarbicanWebhookWithManager registers the webhook for Barbican in the manager.
 func SetupBarbicanWebhookWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewWebhookManagedBy(mgr).For(&barbicanv1beta1.Barbican{}).
+	return ctrl.NewWebhookManagedBy(mgr, &barbicanv1beta1.Barbican{}).
 		WithValidator(&BarbicanCustomValidator{}).
 		WithDefaulter(&BarbicanCustomDefaulter{}).
 		Complete()
@@ -61,15 +58,10 @@ type BarbicanCustomDefaulter struct {
 	// TODO(user): Add more fields as needed for defaulting
 }
 
-var _ webhook.CustomDefaulter = &BarbicanCustomDefaulter{}
+var _ admission.Defaulter[*barbicanv1beta1.Barbican] = &BarbicanCustomDefaulter{}
 
 // Default implements webhook.CustomDefaulter so a webhook will be registered for the Kind Barbican.
-func (d *BarbicanCustomDefaulter) Default(_ context.Context, obj runtime.Object) error {
-	barbican, ok := obj.(*barbicanv1beta1.Barbican)
-
-	if !ok {
-		return fmt.Errorf("expected an Barbican object but got %T: %w", obj, ErrUnexpectedObject)
-	}
+func (d *BarbicanCustomDefaulter) Default(_ context.Context, barbican *barbicanv1beta1.Barbican) error {
 	barbicanlog.Info("Defaulting for Barbican", "name", barbican.GetName())
 
 	barbican.Default()
@@ -91,36 +83,24 @@ type BarbicanCustomValidator struct {
 	// TODO(user): Add more fields as needed for validation
 }
 
-var _ webhook.CustomValidator = &BarbicanCustomValidator{}
+var _ admission.Validator[*barbicanv1beta1.Barbican] = &BarbicanCustomValidator{}
 
 // ValidateCreate implements webhook.CustomValidator so a webhook will be registered for the type Barbican.
-func (v *BarbicanCustomValidator) ValidateCreate(_ context.Context, obj runtime.Object) (admission.Warnings, error) {
-	barbican, ok := obj.(*barbicanv1beta1.Barbican)
-	if !ok {
-		return nil, fmt.Errorf("expected a Barbican object but got %T: %w", obj, ErrUnexpectedObject)
-	}
+func (v *BarbicanCustomValidator) ValidateCreate(_ context.Context, barbican *barbicanv1beta1.Barbican) (admission.Warnings, error) {
 	barbicanlog.Info("Validation for Barbican upon creation", "name", barbican.GetName())
 
 	return barbican.ValidateCreate()
 }
 
 // ValidateUpdate implements webhook.CustomValidator so a webhook will be registered for the type Barbican.
-func (v *BarbicanCustomValidator) ValidateUpdate(_ context.Context, oldObj, newObj runtime.Object) (admission.Warnings, error) {
-	barbican, ok := newObj.(*barbicanv1beta1.Barbican)
-	if !ok {
-		return nil, fmt.Errorf("expected a Barbican object for the newObj but got %T: %w", newObj, ErrUnexpectedObject)
-	}
+func (v *BarbicanCustomValidator) ValidateUpdate(_ context.Context, oldObj, barbican *barbicanv1beta1.Barbican) (admission.Warnings, error) {
 	barbicanlog.Info("Validation for Barbican upon update", "name", barbican.GetName())
 
 	return barbican.ValidateUpdate(oldObj)
 }
 
 // ValidateDelete implements webhook.CustomValidator so a webhook will be registered for the type Barbican.
-func (v *BarbicanCustomValidator) ValidateDelete(_ context.Context, obj runtime.Object) (admission.Warnings, error) {
-	barbican, ok := obj.(*barbicanv1beta1.Barbican)
-	if !ok {
-		return nil, fmt.Errorf("expected a Barbican object but got %T: %w", obj, ErrUnexpectedObject)
-	}
+func (v *BarbicanCustomValidator) ValidateDelete(_ context.Context, barbican *barbicanv1beta1.Barbican) (admission.Warnings, error) {
 	barbicanlog.Info("Validation for Barbican upon deletion", "name", barbican.GetName())
 
 	return barbican.ValidateDelete()
